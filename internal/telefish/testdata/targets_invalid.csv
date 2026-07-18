@@ -1,0 +1,3 @@
+address,computer_system_id,credential_profile,node_id,target_type,enabled
+10.40.10.11,,node-bmc,b200-001,node_bmc,true
+10.40.10.11,,node-bmc,b200-003,node_bmc,true

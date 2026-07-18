@@ -1,0 +1,110 @@
+# telefish configuration
+#
+# Fleet-mode Redfish/BMC collector config. One or more discovery sources
+# feed a target registry; each target is classified by vendor/model, then
+# scraped over Redfish on a fixed interval. Loaded from the path given to
+# `-config` (default ./telefish.yaml).
+#
+# For a single-BMC legacy mode (one target, no discovery/classification),
+# set `address`/`username`/`password` instead of `discovery` — see the
+# commented block at the bottom of this file.
+
+# Discovery sources. `authoritative` sources own target membership: targets
+# missing from a later discovery pass are removed (after removal_grace_period).
+# `audit` sources never add/remove targets — they only emit a
+# redfish_discovery_drift metric when they see hosts the authoritative
+# source doesn't know about, so a CIDR sweep can catch fleet drift without
+# ever being able to blind-scan a target into the live telemetry path.
+discovery:
+  - name: node-bmcs
+    mode: authoritative
+    path: /etc/telefish/targets.csv
+    format: csv
+    file_error_policy: reject_all # reject_all | skip_row
+    scheme: https
+
+  - name: subnet-audit
+    mode: audit
+    cidrs:
+      - 10.40.10.0/24
+    max_hosts: 4096
+
+# Named credential profiles, referenced by `credential_profile` in the
+# targets CSV/JSON so different racks/vendors can use different BMC
+# accounts. Passwords are expanded via os.ExpandEnv (e.g. $NODE_BMC_PASS),
+# standing in for telegraf-core's @{secretstore:key} syntax, which isn't
+# available to a standalone execd binary.
+credentials:
+  node-bmc:
+    username: telefish
+    password: "$NODE_BMC_PASS"
+  dpu-bmc:
+    username: telefish
+    password: "$DPU_BMC_PASS"
+
+# Operator overrides layered on top of vendor-adapter classification,
+# matched by regex against Manufacturer/Model. An explicit `node_type`
+# label on a target (in the CSV/JSON source) always wins over both of
+# these — see the "Classification" section in README.md.
+classification_rules:
+  - name: bluefield-as-dpu
+    manufacturer_regex: "nvidia"
+    model_regex: "bluefield"
+    node_type: dpu
+    target_type: dpu_bmc
+
+# Target filters gate which classified targets get scraped at all. This is
+# an include-then-exclude pipeline: a target must match at least one
+# include rule (or no include rules are present) and must not match any
+# exclude rule. A GPU-only include list is a common footgun — it silently
+# drops CPU servers, so cpu_compute is included explicitly below.
+target_filters:
+  - action: include
+    node_type: "gpu_compute|cpu_compute|dpu"
+  - action: exclude
+    manufacturer_regex: "unsupported-vendor-inc"
+
+# Resource filters gate which Redfish resources (power, thermal, ...) are
+# collected per scrape, independent of which targets are kept.
+resource_filters:
+  include_resources: ["power", "thermal"]
+
+# --- timing ---
+discovery_interval: 2m # how often discovery sources are re-polled
+inventory_refresh_interval: 30m # how often System/Chassis inventory is re-fetched per target
+collection_jitter: 15s # random spread added to each target's schedule, to avoid thundering-herd scrapes
+per_target_timeout: 8s # per-scrape HTTP deadline
+
+# --- concurrency ---
+max_concurrent_discovery: 4
+max_concurrent_scrapes: 16
+result_batch_size: 500
+
+# --- OOB network throttle (global, shared across all targets) ---
+max_requests_per_second: 100
+max_bandwidth_mbps: 50
+
+# --- target lifecycle ---
+remove_missing_after: 3 # consecutive missed discovery passes before a target is eligible for removal
+removal_grace_period: 20m # minimum time since last-seen before an eligible target is actually removed
+initial_backoff: 30s # first retry delay after a scrape failure
+maximum_backoff: 15m # backoff ceiling (exponential with jitter in between)
+
+# --- output shaping ---
+emit_inventory_metric: true
+add_inventory_tags: true
+add_serial_number_tag: false # off by default: serial numbers can be sensitive inventory data
+
+# --- transport ---
+use_redfish_session: true # POST /redfish/v1/SessionService/Sessions and reuse X-Auth-Token, falling back to Basic auth if unsupported
+http_gzip: true
+insecure_skip_verify: false # set true only for BMCs with self-signed certs you can't distribute a CA for
+# tls_ca: /etc/telefish/bmc-ca.pem
+
+log_level: info
+
+# --- legacy single-target mode (mutually exclusive with discovery:) ---
+# address: "https://10.0.0.5"
+# username: telefish
+# password: "$BMC_PASS"
+# computer_system_id: "1"

@@ -1,0 +1,5 @@
+/telefish
+/bin/
+*.test
+*.out
+dist/

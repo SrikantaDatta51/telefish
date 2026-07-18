@@ -1,0 +1,7 @@
+address,computer_system_id,credential_profile,node_id,target_type,datacenter,az,rack,enabled
+10.40.10.11,,node-bmc,b200-001,node_bmc,dc1,az2,rack17,true
+10.40.20.11,,dpu-bmc,b200-001,dpu_bmc,dc1,az2,rack17,true
+10.40.10.12,System.Embedded.1,node-bmc,b200-002,node_bmc,dc1,az2,rack17,true
+10.40.10.20,,node-bmc,poweredge-001,node_bmc,dc1,az2,rack19,true
+10.40.10.21,,node-bmc,proliant-001,node_bmc,dc1,az2,rack19,true
+10.40.10.13,,node-bmc,b200-003,node_bmc,dc1,az2,rack18,false
